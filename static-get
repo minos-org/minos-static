@@ -5,7 +5,7 @@
 #example: static-get git
 #git-1.8.2.1-3.tar.gz:sha512sum
 
-VERSION="2020.02.11-00:21"
+VERSION="2026.12.17-11:35"
 LATEST_URI_BASENAME="https://raw.githubusercontent.com/minos-org/minos-static/master"
 
 _usage() {
@@ -71,8 +71,11 @@ _update() {
     _u__url="${LATEST_URI_BASENAME}/${progname}"
     _u__tmpfile="/tmp/${progname}.${$}.update"
 
-    _u__error_msg="$(wget -q -O- --no-check-certificate "${_u__url}" \
-        > "${_u__tmpfile}" 2>&1   || curl -L -s "${_u__url}"  \
+    #a few seconds to answer and a second try (busybox's wget has no -t, and tries once)
+    _u__wget="wget -q -T 10"
+    wget --help 2>&1 | grep -q -e '--tries' && _u__wget="${_u__wget} -t 2"
+    _u__error_msg="$(${_u__wget} -O- --no-check-certificate "${_u__url}" \
+        > "${_u__tmpfile}" 2>&1   || curl -L -s --connect-timeout 10 --speed-time 30 --speed-limit 1 --retry 2 "${_u__url}"  \
         > "${_u__tmpfile}" 2>&1)" || { printf "%s\\n%s\\n" \
         "ERROR: Failed to fetch update, please try later or update manually" \
         "${_u__error_msg}" >&2; return 1; }
@@ -304,12 +307,16 @@ _set_defaults() {
                 ;;
     esac
 
+    #s.minos.io is the only source, so a server that does not answer in a few seconds, or stalls, gets
+    #a second try and then fails: never a download that hangs for minutes (GNU wget waits 15 on a read)
     if command -v "wget" >/dev/null 2>&1; then
-        retriever_bin="wget -q"
+        retriever_bin="wget -q -T 10"
+        #GNU wget retries by itself 20 times; busybox's has no -t and tries once
+        wget --help 2>&1 | grep -q -e '--tries' && retriever_bin="${retriever_bin} -t 2"
     elif command -v "curl" >/dev/null 2>&1; then
-        retriever_bin="curl -L -s -O"
+        retriever_bin="curl -L -s --connect-timeout 10 --speed-time 30 --speed-limit 1 --retry 2 -O"
     elif command -v "fetch" >/dev/null 2>&1; then
-        retriever_bin="fetch"
+        retriever_bin="fetch -T 30"
     else
         printf "%s\\n" "install either 'wget', 'curl' or 'fetch' to run this program" >&2
         exit 1
